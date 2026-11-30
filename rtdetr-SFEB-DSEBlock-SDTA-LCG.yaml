@@ -1,0 +1,42 @@
+# Experimental SFEB -> DSEBlock backbone + SDTA local averaging/consistency gating.
+# YAML encoder arguments: [FFN width, smooth_qk, agreement_gate].
+# Still quadratic spatial attention; accuracy and novelty are unverified.
+# Standard RT-DETR FPN/PAN neck: Concat + RepC3; original decoder.
+# No MSEIE (140), MAFusion, or MAFusionV2. Experimental; validate on your data.
+# This Conv/C2f backbone replaces the ResNet18-style backbone.
+nc: 80
+scale: l
+scales:
+  l: [1.00, 1.00, 1024]
+
+backbone:
+  - [-1, 1, Conv, [64, 3, 2]]          # 0: /2
+  - [-1, 1, Conv, [128, 3, 2]]         # 1: /4
+  - [-1, 1, C2f, [128]]               # 2: P2, ordinary C2f
+  - [-1, 1, Conv, [256, 3, 2]]         # 3: /8
+  - [-1, 1, C2f, [256]]               # 4: P3, ordinary C2f
+  - [-1, 1, Conv, [384, 3, 2]]         # 5: /16
+  - [-1, 1, C2f_SFEB_DSEBlock, [384]]  # 6: P4, one SFEB -> DSEBlock unit
+  - [-1, 1, Conv, [384, 3, 2]]         # 7: /32
+  - [-1, 3, C2f_SFEB_DSEBlock, [384]]  # 8: P5, three serial composite units
+
+head:
+  - [8, 1, Conv, [256, 1, 1, null, 1, 1, false]] # 9: P5 projection
+  - [-1, 1, TransformerEncoderLayer_SDTA_LCG, [1024, true, true]] # 10: replaces AIFI
+  - [-1, 1, Conv, [256, 1, 1]]                   # 11: Y5, /32
+  - [11, 1, nn.Upsample, [null, 2, nearest]]    # 12: /16
+  - [6, 1, Conv, [256, 1, 1, null, 1, 1, false]] # 13: P4 projection
+  - [[12, 13], 1, Concat, [1]]                  # 14: 256 + 256 = 512 channels
+  - [-1, 3, RepC3, [256, 0.5]]                  # 15: 512 -> 256
+  - [-1, 1, Conv, [256, 1, 1]]                  # 16: Y4, /16
+  - [16, 1, nn.Upsample, [null, 2, nearest]]    # 17: /8
+  - [4, 1, Conv, [256, 1, 1, null, 1, 1, false]] # 18: P3 projection
+  - [[17, 18], 1, Concat, [1]]                  # 19: 512 channels
+  - [-1, 3, RepC3, [256, 0.5]]                  # 20: decoder P3, 256 channels
+  - [20, 1, Conv, [256, 3, 2]]                  # 21: /16
+  - [[21, 16], 1, Concat, [1]]                  # 22: 512 channels
+  - [-1, 3, RepC3, [256, 0.5]]                  # 23: decoder P4, 256 channels
+  - [23, 1, Conv, [256, 3, 2]]                  # 24: /32
+  - [[24, 11], 1, Concat, [1]]                  # 25: 512 channels
+  - [-1, 3, RepC3, [256, 0.5]]                  # 26: decoder P5, 256 channels
+  - [[20, 23, 26], 1, RTDETRDecoder, [nc, 256, 300, 4, 8, 3]] # 27
