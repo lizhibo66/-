@@ -1,2 +1,2 @@
 # -
-MMSD-DETR
+GAI-DETR
